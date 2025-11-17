@@ -31,13 +31,20 @@ programmatically as an artifact as part of an automated CI/CD deployment process
  Works with `scikit-learn`, `xgboost`, `catboost`, `lightgbm`, and `skorch` 
  (sklearn wrapper for tabular PyTorch models) and others.
 
- **NEW**: Now supports PyTorch and TensorFlow deep learning models for:
+ **NEW**: Now supports PyTorch and TensorFlow deep learning models with **interactive dashboards**:
  - **Text Classification & Generation** (BERT, GPT, T5, etc.)
  - **Image Classification** (ResNet, VGG, EfficientNet, etc.)
  - **Image Segmentation** (DeepLabV3, U-Net, etc.)
  - **Object Detection** (Faster R-CNN, YOLO, etc.)
 
- See [DEEP_LEARNING_EXPLAINERS.md](DEEP_LEARNING_EXPLAINERS.md) for details.
+ **NEW**: Interactive dashboard components with **Plotly visualizations** for deep learning models!
+ - LIME, SHAP, Attention, Integrated Gradients for text
+ - Grad-CAM, Saliency, Occlusion for images
+ - Drag-and-drop interfaces, real-time predictions
+ - Production-ready deployment
+
+ See [DEEP_LEARNING_EXPLAINERS.md](DEEP_LEARNING_EXPLAINERS.md) for explainer API and 
+ [DEEP_LEARNING_DASHBOARDS.md](DEEP_LEARNING_DASHBOARDS.md) for dashboard documentation.
 
  ## Installation
 
