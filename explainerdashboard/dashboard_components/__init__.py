@@ -6,3 +6,4 @@ from .shap_components import *
 from .decisiontree_components import *
 from .connectors import *
 from .composites import *
+from .deeplearning_components import *
