@@ -87,6 +87,31 @@ docs = [
     "sphinx>=4.0", # Add sphinx itself as a dependency for docs
     # sphinx.ext.napoleon is a built-in sphinx extension
 ]
+# Deep learning support for PyTorch and TensorFlow models
+deeplearning = [
+    "torch>=1.9.0",
+    "torchvision>=0.10.0",
+    "captum>=0.5.0",  # PyTorch interpretability library
+    "lime>=0.2.0",    # LIME explanations
+    "transformers>=4.0.0",  # For NLP models
+    "Pillow>=8.0.0",  # Image processing
+]
+deeplearning-tf = [
+    "tensorflow>=2.6.0",
+    "lime>=0.2.0",
+    "transformers>=4.0.0",
+    "Pillow>=8.0.0",
+]
+# Install all deep learning dependencies
+deeplearning-all = [
+    "torch>=1.9.0",
+    "torchvision>=0.10.0",
+    "tensorflow>=2.6.0",
+    "captum>=0.5.0",
+    "lime>=0.2.0",
+    "transformers>=4.0.0",
+    "Pillow>=8.0.0",
+]
 
 [tool.pytest.ini_options]
 testpaths = ["tests/"]

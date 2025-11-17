@@ -31,6 +31,14 @@ programmatically as an artifact as part of an automated CI/CD deployment process
  Works with `scikit-learn`, `xgboost`, `catboost`, `lightgbm`, and `skorch` 
  (sklearn wrapper for tabular PyTorch models) and others.
 
+ **NEW**: Now supports PyTorch and TensorFlow deep learning models for:
+ - **Text Classification & Generation** (BERT, GPT, T5, etc.)
+ - **Image Classification** (ResNet, VGG, EfficientNet, etc.)
+ - **Image Segmentation** (DeepLabV3, U-Net, etc.)
+ - **Object Detection** (Faster R-CNN, YOLO, etc.)
+
+ See [DEEP_LEARNING_EXPLAINERS.md](DEEP_LEARNING_EXPLAINERS.md) for details.
+
  ## Installation
 
 You can install the package through pip:
@@ -40,6 +48,23 @@ You can install the package through pip:
 or conda-forge:
 
 `conda install -c conda-forge explainerdashboard`
+
+### Deep Learning Support (NEW)
+
+For PyTorch models:
+```bash
+pip install explainerdashboard[deeplearning]
+```
+
+For TensorFlow models:
+```bash
+pip install explainerdashboard[deeplearning-tf]
+```
+
+For both PyTorch and TensorFlow:
+```bash
+pip install explainerdashboard[deeplearning-all]
+```
 
 ## Demonstration:
 
