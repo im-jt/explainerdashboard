@@ -274,8 +274,64 @@ class TextClassificationExplainer(DeepLearningExplainer):
             return self._explain_attention(text)
         elif method == "integrated_gradients":
             return self._explain_integrated_gradients(text, target_class)
+        elif method == "embedding":
+            return self._explain_embedding(text)
         else:
             raise ValueError(f"Unknown explanation method: {method}")
+
+    def get_embeddings(self, text: str) -> np.ndarray:
+        """Extract embeddings (CLS token) for text."""
+        if self.framework != "pytorch":
+            raise NotImplementedError("Embeddings currently only supported for PyTorch")
+            
+        if not PYTORCH_AVAILABLE:
+            raise ImportError("PyTorch is required")
+            
+        # Tokenize
+        inputs = self.tokenizer(
+            text,
+            padding=True,
+            truncation=True,
+            max_length=self.max_length,
+            return_tensors="pt"
+        )
+        inputs = {k: v.to(self.device) for k, v in inputs.items()}
+        
+        # Forward pass to get hidden states
+        with torch.no_grad():
+            outputs = self.model(**inputs, output_hidden_states=True)
+            
+        # Get last hidden state
+        if hasattr(outputs, 'hidden_states'):
+            last_hidden_state = outputs.hidden_states[-1]
+        elif hasattr(outputs, 'last_hidden_state'):
+            last_hidden_state = outputs.last_hidden_state
+        else:
+            # Fallback: try to find hidden states in output
+            # This depends heavily on the model architecture
+            raise ValueError("Could not find hidden states in model output")
+            
+        # Get CLS token (first token) embedding
+        cls_embedding = last_hidden_state[:, 0, :].cpu().numpy()
+        
+        return cls_embedding[0]
+
+    def _explain_embedding(self, text: str) -> Dict:
+        """Visualize text embedding."""
+        embedding = self.get_embeddings(text)
+        
+        # Get prediction for context
+        pred = self.predict(text)[0]
+        pred_class = np.argmax(pred)
+        
+        return {
+            "method": "embedding",
+            "text": text,
+            "prediction": pred,
+            "predicted_class": pred_class,
+            "embedding": embedding,
+            "class_names": self.class_names,
+        }
             
     def _explain_shap(self, text: str, target_class: Optional[int], num_samples: int) -> Dict:
         """Generate SHAP explanations."""
@@ -550,8 +606,47 @@ class TextGenerationExplainer(DeepLearningExplainer):
             return self._explain_attention(text, generated_text)
         elif method == "token_attribution":
             return self._explain_token_attribution(text, generated_text)
+        elif method == "next_token_probs":
+            return self.explain_next_token(text)
         else:
             raise ValueError(f"Unknown explanation method: {method}")
+
+    def explain_next_token(self, text: str, top_k: int = 10) -> Dict:
+        """Explain next token probabilities."""
+        if self.framework != "pytorch":
+            raise NotImplementedError("Next token probabilities currently only supported for PyTorch")
+            
+        if not PYTORCH_AVAILABLE:
+            raise ImportError("PyTorch is required")
+            
+        inputs = self.tokenizer(text, return_tensors="pt")
+        inputs = {k: v.to(self.device) for k, v in inputs.items()}
+        
+        with torch.no_grad():
+            outputs = self.model(**inputs)
+            
+        # Get logits for the last token
+        if hasattr(outputs, 'logits'):
+            next_token_logits = outputs.logits[0, -1, :]
+        else:
+            next_token_logits = outputs[0, -1, :]
+            
+        probs = torch.softmax(next_token_logits, dim=-1)
+        
+        # Get top k
+        top_probs, top_indices = torch.topk(probs, top_k)
+        
+        top_probs = top_probs.cpu().numpy()
+        top_indices = top_indices.cpu().numpy()
+        
+        top_tokens = [self.tokenizer.decode([idx]) for idx in top_indices]
+        
+        return {
+            "method": "next_token_probs",
+            "input_text": text,
+            "top_tokens": top_tokens,
+            "top_probs": top_probs,
+        }
             
     def _explain_attention(self, text: str, generated_text: Optional[str]) -> Dict:
         """Visualize attention patterns in generation."""
@@ -732,6 +827,8 @@ class ImageClassificationExplainer(DeepLearningExplainer):
             return self._explain_lime_image(image, target_class)
         elif method == "occlusion":
             return self._explain_occlusion(image, target_class)
+        elif method == "feature_maps":
+            return self._explain_feature_maps(image, target_class)
         else:
             raise ValueError(f"Unknown explanation method: {method}")
             
@@ -987,6 +1084,61 @@ class ImageClassificationExplainer(DeepLearningExplainer):
             "predicted_class": pred_class,
             "target_class": target_class,
             "occlusion_map": attributions[0].cpu().detach().numpy().transpose(1, 2, 0),
+            "class_names": self.class_names,
+        }
+
+
+    def _explain_feature_maps(self, image: np.ndarray, target_class: Optional[int]) -> Dict:
+        """Visualize feature maps from target layer."""
+        if self.framework != "pytorch":
+            raise NotImplementedError("Feature maps currently only supported for PyTorch")
+            
+        if self.target_layer is None:
+            raise ValueError("target_layer must be specified for Feature Maps")
+            
+        # Prepare image
+        if self.preprocess_fn is not None:
+            processed_image = self.preprocess_fn(image)
+        else:
+            processed_image = image
+            
+        if len(processed_image.shape) == 3:
+            processed_image = np.expand_dims(processed_image, 0)
+            
+        if processed_image.shape[-1] == 3:
+            processed_image = np.transpose(processed_image, (0, 3, 1, 2))
+            
+        image_tensor = torch.tensor(processed_image, dtype=torch.float32).to(self.device)
+        
+        # Hook to capture feature maps
+        feature_maps = []
+        def hook_fn(module, input, output):
+            feature_maps.append(output.detach())
+            
+        handle = self.target_layer.register_forward_hook(hook_fn)
+        
+        # Forward pass
+        with torch.no_grad():
+            self.model(image_tensor)
+            
+        handle.remove()
+        
+        if not feature_maps:
+            raise ValueError("Failed to capture feature maps")
+            
+        # Get first batch item
+        fmaps = feature_maps[0][0].cpu().numpy()
+        
+        # Get prediction for context
+        pred = self.predict(image)[0]
+        pred_class = np.argmax(pred)
+        
+        return {
+            "method": "feature_maps",
+            "image": image,
+            "prediction": pred,
+            "predicted_class": pred_class,
+            "feature_maps": fmaps,
             "class_names": self.class_names,
         }
 

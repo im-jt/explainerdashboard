@@ -116,6 +116,7 @@ class TextClassificationComponent(ExplainerComponent):
                                     {'label': 'SHAP', 'value': 'shap'},
                                     {'label': 'Attention Weights', 'value': 'attention'},
                                     {'label': 'Integrated Gradients', 'value': 'integrated_gradients'},
+                                    {'label': 'Embedding', 'value': 'embedding'},
                                 ],
                                 value=self.method,
                             ),
@@ -355,6 +356,25 @@ class TextClassificationComponent(ExplainerComponent):
                 showlegend=False,
                 template="plotly_white"
             )
+        elif method == "embedding":
+            # Embedding visualization
+            embedding = explanation.get('embedding', [])
+            if len(embedding) == 0:
+                return go.Figure().add_annotation(text="No embedding available")
+                
+            # Simple bar chart of embedding values
+            fig = go.Figure(go.Bar(
+                y=embedding,
+                marker=dict(color=embedding, colorscale='Viridis'),
+            ))
+            
+            fig.update_layout(
+                title=f"Embedding Vector (Size: {len(embedding)})",
+                xaxis_title="Dimension",
+                yaxis_title="Value",
+                height=400,
+                template="plotly_white"
+            )
         else:
             fig = go.Figure().add_annotation(text=f"Unknown method: {method}")
         
@@ -461,6 +481,8 @@ class ImageClassificationComponent(ExplainerComponent):
                                     {'label': 'Saliency Map', 'value': 'saliency'},
                                     {'label': 'Integrated Gradients', 'value': 'integrated_gradients'},
                                     {'label': 'Occlusion', 'value': 'occlusion'},
+                                    {'label': 'LIME', 'value': 'lime'},
+                                    {'label': 'Feature Maps', 'value': 'feature_maps'},
                                 ],
                                 value=self.method,
                             ),
@@ -676,6 +698,61 @@ class ImageClassificationComponent(ExplainerComponent):
                 height=400,
                 template="plotly_white"
             )
+        elif method == "lime":
+            lime_explanation = explanation.get('lime_explanation', None)
+            if lime_explanation is None:
+                return go.Figure().add_annotation(text="No LIME explanation available")
+                
+            # Get image and mask for top label
+            temp, mask = lime_explanation.get_image_and_mask(
+                explanation['predicted_class'],
+                positive_only=False,
+                num_features=5,
+                hide_rest=False
+            )
+            
+            # Create boundaries
+            from skimage.segmentation import mark_boundaries
+            img_boundry = mark_boundaries(temp / 2 + 0.5, mask)
+            
+            fig = px.imshow(img_boundry)
+            
+            fig.update_layout(
+                title="LIME Explanation (Top 5 Superpixels)",
+                xaxis=dict(showticklabels=False),
+                yaxis=dict(showticklabels=False),
+                height=400,
+                template="plotly_white"
+            )
+            
+        elif method == "feature_maps":
+            fmaps = explanation.get('feature_maps', None)
+            if fmaps is None:
+                return go.Figure().add_annotation(text="No feature maps available")
+                
+            # Visualize first 16 channels as a grid
+            num_channels = min(16, fmaps.shape[0])
+            rows = int(np.ceil(np.sqrt(num_channels)))
+            cols = int(np.ceil(num_channels / rows))
+            
+            from plotly.subplots import make_subplots
+            fig = make_subplots(rows=rows, cols=cols, subplot_titles=[f"Ch {i}" for i in range(num_channels)])
+            
+            for i in range(num_channels):
+                row = i // cols + 1
+                col = i % cols + 1
+                
+                fig.add_trace(
+                    go.Heatmap(z=fmaps[i], showscale=False, colorscale='Viridis'),
+                    row=row, col=col
+                )
+                
+            fig.update_layout(
+                title=f"Feature Maps (First {num_channels} Channels)",
+                height=200 * rows,
+                template="plotly_white"
+            )
+            
         else:
             fig = go.Figure().add_annotation(text=f"Unknown method: {method}")
         
@@ -730,6 +807,17 @@ class TextGenerationComponent(ExplainerComponent):
                             id=f"generate-button-{self.name}",
                             color="primary"
                         ),
+                    ]),
+                    dbc.Col([
+                         dcc.Dropdown(
+                            id=f"gen-method-{self.name}",
+                            options=[
+                                {'label': 'Attention', 'value': 'attention'},
+                                {'label': 'Next Token Probs', 'value': 'next_token_probs'},
+                            ],
+                            value='attention',
+                            clearable=False
+                        ),
                     ])
                 ], className="mb-3"),
                 dbc.Row([
@@ -752,9 +840,10 @@ class TextGenerationComponent(ExplainerComponent):
             [Output(f"generated-text-{self.name}", "children"),
              Output(f"attention-viz-{self.name}", "children")],
             [Input(f"generate-button-{self.name}", "n_clicks")],
-            [State(f"prompt-input-{self.name}", "value")]
+            [State(f"prompt-input-{self.name}", "value"),
+             State(f"gen-method-{self.name}", "value")]
         )
-        def generate_and_explain(n_clicks, prompt):
+        def generate_and_explain(n_clicks, prompt, method):
             if n_clicks is None or not prompt:
                 raise PreventUpdate
             
@@ -763,21 +852,40 @@ class TextGenerationComponent(ExplainerComponent):
                 generated = self.explainer.predict(prompt, max_new_tokens=50)
                 
                 # Get explanation
-                explanation = self.explainer.explain(prompt, method="attention")
+                explanation = self.explainer.explain(prompt, method=method)
                 
                 generated_display = dbc.Alert([
                     html.H5("Generated Text:", className="mb-2"),
                     html.P(generated)
                 ], color="success")
                 
-                # Simple attention visualization
-                attention_info = html.Div([
-                    html.H5("Attention Analysis:"),
-                    html.P(f"Tokens: {len(explanation.get('tokens', []))}"),
-                    html.P("Attention patterns computed successfully")
-                ])
+                # Visualization based on method
+                if method == "attention":
+                    viz = html.Div([
+                        html.H5("Attention Analysis:"),
+                        html.P(f"Tokens: {len(explanation.get('tokens', []))}"),
+                        html.P("Attention patterns computed successfully")
+                    ])
+                elif method == "next_token_probs":
+                    top_tokens = explanation.get('top_tokens', [])
+                    top_probs = explanation.get('top_probs', [])
+                    
+                    fig = go.Figure(go.Bar(
+                        x=top_probs,
+                        y=top_tokens,
+                        orientation='h'
+                    ))
+                    fig.update_layout(
+                        title="Next Token Probabilities",
+                        xaxis_title="Probability",
+                        yaxis_title="Token",
+                        yaxis=dict(autorange="reversed")
+                    )
+                    viz = dcc.Graph(figure=fig)
+                else:
+                    viz = html.Div("Unknown method")
                 
-                return generated_display, attention_info
+                return generated_display, viz
                 
             except Exception as e:
                 error = dbc.Alert(f"Error: {str(e)}", color="danger")
